@@ -1,0 +1,17 @@
+{
+  "name": "Étapes",
+  "short_name": "Étapes",
+  "description": "Les lieux à visiter autour de toi, et ta journée dans le meilleur ordre.",
+  "lang": "fr",
+  "start_url": "./#autour",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

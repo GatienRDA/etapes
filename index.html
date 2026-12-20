@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Étapes</title>
+<meta name="description" content="Trouver les lieux à visiter autour de soi, gratuits ou payants, et organiser sa journée dans l'ordre qui fait perdre le moins de temps.">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="bar">
+  <span class="zone"><span class="dot" aria-hidden="true"></span><span id="zname">Étapes</span><span class="cty" id="zcountry"></span></span>
+  <button class="icon" data-a="locate" id="locbtn" aria-label="Utiliser ma position"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7.5"/></svg></button>
+</header>
+
+<main>
+  <!-- AUTOUR -->
+  <section class="view" id="v-autour" aria-labelledby="t-autour">
+    <form class="searchf" id="searchf" role="search">
+      <label class="sr" for="q">Rechercher un lieu ou une ville</label>
+      <input id="q" type="search" placeholder="Rechercher un lieu ou une ville" autocomplete="off" enterkeyhint="search">
+    </form>
+    <div id="sres"></div>
+    <div id="geo"></div>
+    <div class="filters">
+      <div class="seg" role="group" aria-label="Prix">
+        <button data-a="price" data-v="all" id="pr-all">Tous</button>
+        <button data-a="price" data-v="free" id="pr-free">Gratuit</button>
+        <button data-a="price" data-v="paid" id="pr-paid">Payant</button>
+      </div>
+      <label class="sel"><span class="sr">Rayon</span>
+        <select id="radius">
+          <option value="500">500 m</option><option value="1000">1 km</option><option value="2000">2 km</option><option value="5000">5 km</option>
+        </select>
+      </label>
+    </div>
+    <div class="chips" id="cats" role="group" aria-label="Catégorie"></div>
+    <div class="listhd">
+      <span id="count"></span>
+      <span class="right">
+        <label class="tog"><input type="checkbox" id="opennow"> Ouvert maintenant</label>
+        <label class="sel small"><span class="sr">Tri</span><select id="sort"><option value="dist">Plus proches</option><option value="score">Incontournables</option></select></label>
+      </span>
+    </div>
+    <ul class="places" id="places"></ul>
+  </section>
+
+  <!-- JOURNÉE -->
+  <section class="view" id="v-jour" aria-labelledby="t-jour">
+    <div id="live"></div>
+    <div id="planner">
+      <div class="grid3">
+        <label>Date<input id="date" type="date"></label>
+        <label>Départ<input id="start" type="time"></label>
+        <label>Fin souhaitée<input id="end" type="time"></label>
+      </div>
+      <div class="grid2">
+        <label>Partir de<select id="from"></select></label>
+        <label>Déplacements<select id="mode"><option value="mix">À pied + transports</option><option value="walk">À pied uniquement</option></select></label>
+      </div>
+      <label class="tog"><input type="checkbox" id="lunch"> Pause déjeuner (1 h, 20 min si on mange dans un marché)</label>
+      <label class="tog"><input type="checkbox" id="ret"> Revenir au point de départ</label>
+
+      <h2>Lieux choisis <span id="nsel" class="muted"></span></h2>
+      <ul class="sel-list" id="sel"></ul>
+
+      <h2>Programme</h2>
+      <p class="sum" id="sum"></p>
+      <div id="issues"></div>
+      <ol class="tl" id="tl"></ol>
+      <div class="actions" id="pactions">
+        <button class="btn" data-a="startday" id="startday">Démarrer la journée</button>
+        <button class="btn ghost" data-a="copy">Copier le programme</button>
+        <button class="btn ghost" data-a="share" id="sharebtn" hidden>Partager</button>
+      </div>
+      <p class="fine" id="fine">Temps de marche calculés avec OSRM sur les rues d'OpenStreetMap. Temps en transports estimés. Horaires et tarifs issus d'OpenStreetMap : à vérifier sur place.</p>
+    </div>
+  </section>
+
+  <!-- CARTE -->
+  <section class="view" id="v-carte" aria-labelledby="t-carte">
+    <div id="map" role="region" aria-label="Carte"></div>
+    <div class="mapbar">
+      <button class="pill" data-a="mapme">Ma position</button>
+      <button class="pill" data-a="mapplan">Mon programme</button>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs" aria-label="Sections">
+  <button data-a="tab" data-v="autour" id="t-autour"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>Autour</button>
+  <button data-a="tab" data-v="jour" id="t-jour"><svg viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>Ma journée<span class="badge" id="tbadge" hidden></span></button>
+  <button data-a="tab" data-v="carte" id="t-carte"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z"/><path d="M9 4v14M15 6v14"/></svg>Carte</button>
+</nav>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="src/app.js"></script>
+</body>
+</html>
