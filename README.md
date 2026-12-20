@@ -33,7 +33,7 @@ ajustée pour rester lisible en mode clair et sombre.
 | Temps de marche et tracés | OSRM, serveur piéton FOSSGIS | [Project-OSRM/osrm-backend](https://github.com/Project-OSRM/osrm-backend) |
 | Lignes et horaires de transports en commun | Transitous (MOTIS 2) | [transitous.org](https://transitous.org), [sources](https://transitous.org/sources/) |
 | Descriptions courtes | Wikidata | [wikidata.org](https://www.wikidata.org) |
-| Carte | Leaflet + fonds CARTO | [Leaflet/Leaflet](https://github.com/Leaflet/Leaflet) |
+| Carte | Leaflet + fond vectoriel OpenFreeMap (MapLibre GL), sans clé | [openfreemap.org](https://openfreemap.org), [MapLibre](https://github.com/maplibre/maplibre-gl-js) |
 
 Données © contributeurs OpenStreetMap (ODbL). Ces services publics sont gérés par des bénévoles :
 l'app met en cache ses réponses et ne fait pas de requêtes en continu. Transitous est un service
@@ -83,5 +83,6 @@ Dans le dépôt : Settings → Pages → Source « Deploy from a branch » → b
 
 ## Licence
 
-[MIT](LICENSE). Bibliothèques intégrées : Leaflet (BSD-2), opening_hours.js (LGPL-3.0) et suncalc (BSD-2),
+[MIT](LICENSE). Bibliothèques intégrées : Leaflet (BSD-2), MapLibre GL JS (BSD-3) et son calque Leaflet (ISC),
+opening_hours.js (LGPL-3.0) et suncalc (BSD-2),
 licences dans `vendor/`.

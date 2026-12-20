@@ -515,26 +515,45 @@ function renderPlan() {
 }
 function renderAll() { renderGeo(); renderFilters(); renderList(); renderSearch(); renderPlan(); if (view === 'carte') drawMap(); }
 
-/* ---------------- map (Leaflet + OpenStreetMap / CARTO tiles) ---------------- */
-let Lf = null, map = null, lay = {}, tiles = null, routeCache = new Map();
+/* ---------------- map (Leaflet, vector basemap from OpenFreeMap) ---------------- */
+// OpenFreeMap: free, no key, no limits, OpenStreetMap data; drawn with MapLibre GL inside Leaflet.
+// Without WebGL (rare), the standard OpenStreetMap tiles, toned down in CSS.
+let Lf = null, MG = null, map = null, lay = {}, tiles = null, routeCache = new Map();
+const OFM = 'https://tiles.openfreemap.org/styles/';
+const ATTR_OSM = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
+const ATTR_OFM = '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> · &copy; <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> · ' + ATTR_OSM;
+const hasGL = () => { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } };
 const dark = () => matchMedia('(prefers-color-scheme: dark)').matches;
 const accent = () => getComputedStyle(document.documentElement).getPropertyValue(dark() ? '--accent-d' : '--accent-l').trim() || '#3D5A80';
 async function ensureMap() {
   if (map) return true;
   try { Lf = await import('../vendor/leaflet/leaflet-src.esm.js'); } catch { $('#map').innerHTML = '<p class="empty" style="padding:16px">Carte indisponible hors ligne.</p>'; return false; }
+  if (hasGL()) {
+    try {
+      MG = await import('../vendor/maplibre/leaflet-maplibre-gl.mjs');
+      if (!document.querySelector('link[href$="maplibre-gl.css"]')) document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: 'vendor/maplibre/maplibre-gl.css' }));
+    } catch { MG = null; }
+  }
   const c = center() || { lat: 48.8566, lng: 2.3522 };
   map = Lf.map('map', { zoomControl: true }).setView([c.lat, c.lng], 15);
+  map.attributionControl.setPrefix('<a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
   setTiles();
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { setTiles(); drawMap(); });
   lay.near = Lf.layerGroup().addTo(map); lay.route = Lf.layerGroup().addTo(map); lay.plan = Lf.layerGroup().addTo(map); lay.me = Lf.layerGroup().addTo(map);
   return true;
 }
 function setTiles() {
-  tiles?.remove();
-  tiles = Lf.tileLayer(`https://{s}.basemaps.cartocdn.com/${dark() ? 'dark_all' : 'light_all'}/{z}/{x}/{y}{r}.png`, {
-    subdomains: 'abcd', maxZoom: 20,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
-  }).addTo(map);
+  if (tiles) map.removeLayer(tiles);
+  tiles = null;
+  if (MG) {
+    const gl = MG.maplibreGL({ style: OFM + (dark() ? 'dark' : 'positron'), attributionControl: { customAttribution: ATTR_OFM } });
+    try { tiles = gl.addTo(map); return; } catch {
+      // WebGL refused by MapLibre: undo the half-added layer, then plain tiles
+      MG = null;
+      try { map.off(gl.getEvents(), gl); gl._container?.remove(); delete map._layers[Lf.stamp(gl)]; } catch { /* nothing more to undo */ }
+    }
+  }
+  tiles = Lf.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, className: 'osm', attribution: ATTR_OSM }).addTo(map);
 }
 function popupHtml(p) {
   const on = isSel(p.id);

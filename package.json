@@ -11,8 +11,10 @@
     "serve": "python3 -m http.server 8080"
   },
   "devDependencies": {
+    "@maplibre/maplibre-gl-leaflet": "0.1.4",
     "esbuild": "0.25.12",
     "leaflet": "1.9.4",
+    "maplibre-gl": "6.23.0",
     "opening_hours": "3.16.0"
   }
 }

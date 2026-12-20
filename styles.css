@@ -155,7 +155,7 @@ label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
 /* map */
 #v-carte.on{position:fixed;left:0;right:0;top:var(--bar);bottom:var(--tabs);padding:0}
 #map{position:absolute;inset:0;background:var(--soft)}
-.mapbar{position:absolute;left:12px;right:12px;bottom:12px;display:flex;gap:8px;justify-content:flex-end;z-index:500;pointer-events:none}
+.mapbar{position:absolute;left:12px;right:12px;bottom:34px;display:flex;gap:8px;justify-content:flex-end;z-index:500;pointer-events:none}
 .pill{pointer-events:auto;min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--bg);font-size:14px;font-weight:600;cursor:pointer;box-shadow:0 1px 4px rgba(0,0,0,.15)}
 .mk{width:24px;height:24px;border-radius:50%;background:var(--accent);color:var(--on-accent);font:700 12px/24px var(--f);text-align:center;border:2px solid var(--bg);box-shadow:0 1px 3px rgba(0,0,0,.3)}
 .mk.done{background:var(--mute)}
@@ -174,3 +174,7 @@ label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
 .toast{position:fixed;left:50%;bottom:calc(var(--tabs) + 12px);transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;z-index:1100;opacity:0;pointer-events:none;max-width:calc(100% - 32px)}
 .toast.on{opacity:1}
 @media(prefers-reduced-motion:no-preference){.toast{transition:opacity .2s}}
+/* fallback basemap (no WebGL): standard OpenStreetMap tiles, toned down to stay minimal */
+.leaflet-layer.osm{filter:grayscale(.75) contrast(.9) brightness(1.04)}
+@media (prefers-color-scheme:dark){.leaflet-layer.osm{filter:grayscale(.8) invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}}
+.leaflet-control-attribution{font-size:11px;max-width:calc(100vw - 16px)}

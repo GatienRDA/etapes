@@ -49,10 +49,12 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const b = await chromium.launch();
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, geolocation: { latitude: 51.5113, longitude: -0.1235, accuracy: 20 }, permissions: ['geolocation'], locale: 'fr-FR', timezoneId: 'Europe/London' });
 const calls = [], bodies = [], plans = [];
-await ctx.route(/overpass|nominatim|wikidata|routing\.openstreetmap|cartocdn|transitous/, async route => {
+await ctx.route(/overpass|nominatim|wikidata|routing\.openstreetmap|cartocdn|transitous|openfreemap|tile\.openstreetmap/, async route => {
   const u = route.request().url(); calls.push(u.split('?')[0]);
   if (u.includes('transitous')) { plans.push(new URL(u).searchParams); return route.fulfill({ contentType: 'application/json', body: planNow(), headers: { 'access-control-allow-origin': '*' } }); }
-  if (u.includes('cartocdn')) return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
+  if (u.includes('cartocdn') || u.includes('tile.openstreetmap')) return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
+  // a basemap style with only a background colour (light or dark), enough to see MapLibre draw
+  if (u.includes('openfreemap')) return route.fulfill({ json: { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': u.endsWith('/dark') ? '#2b2b2b' : '#e9e6df' } }] }, headers: { 'access-control-allow-origin': '*' } });
   if (u.includes('/reverse')) {
     const lat = +new URL(u).searchParams.get('lat');
     return route.fulfill({ json: lat > 45 ? { address: { city: 'Londres', country: 'Royaume-Uni', country_code: 'gb', state: 'Angleterre' } } : { address: { city: 'Rome', country: 'Italie', country_code: 'it', state: 'Latium' } } });
@@ -128,7 +130,9 @@ console.log('after walking there:', (await txt('#live .livec')).replace(/\n/g, '
 await shot('5-sur-place');
 
 await page.click('#t-carte'); await page.waitForTimeout(800);
-await page.click('[data-a=mapplan]'); await page.waitForTimeout(500);
+await page.click('[data-a=mapplan]'); await page.waitForTimeout(1500);
+const bg = await page.evaluate(() => { const c = document.querySelector('#map canvas.maplibregl-canvas'); return c ? `MapLibre canvas ${c.width}x${c.height}` : 'no MapLibre canvas'; });
+console.log('map background:', bg, '| attribution:', await txt('.leaflet-control-attribution'));
 await shot('6-carte');
 
 await page.click('#t-autour');
@@ -140,6 +144,7 @@ await shot('7-rome');
 await page.emulateMedia({ colorScheme: 'dark' }); await page.waitForTimeout(200);
 await shot('8-rome-sombre');
 
+console.log('CARTO tiles requested:', calls.some(c => c.includes('cartocdn')));
 console.log('network calls:', [...new Set(calls.map(c => c.replace(/\/[^/]*\d[^/]*$/, '/…')))].join(' '));
 console.log('errors:', errs.length ? errs : 'none');
 await b.close(); srv.kill();
