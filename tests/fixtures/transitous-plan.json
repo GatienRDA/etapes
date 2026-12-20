@@ -1,0 +1,41 @@
+{
+  "requestParameters": {}, "debugOutput": {},
+  "from": { "name": "START", "lat": 51.5113, "lon": -0.1235, "tz": "Europe/London" },
+  "to": { "name": "END", "lat": 51.5076, "lon": -0.0994 },
+  "direct": [
+    { "duration": 1860, "startTime": "2026-12-20T14:30:00Z", "endTime": "2026-12-20T15:01:00Z", "transfers": 0,
+      "legs": [{ "mode": "WALK", "duration": 1860, "distance": 2400, "startTime": "2026-12-20T14:30:00Z", "endTime": "2026-12-20T15:01:00Z", "from": { "name": "START" }, "to": { "name": "END" } }] }
+  ],
+  "itineraries": [
+    { "duration": 1140, "startTime": "2026-12-20T14:32:00Z", "endTime": "2026-12-20T14:51:00Z", "transfers": 0,
+      "legs": [
+        { "mode": "WALK", "duration": 240, "distance": 300, "startTime": "2026-12-20T14:32:00Z", "endTime": "2026-12-20T14:36:00Z",
+          "from": { "name": "START", "tz": "Europe/London" }, "to": { "name": "Covent Garden" } },
+        { "mode": "BUS", "duration": 720, "startTime": "2026-12-20T14:36:00Z", "endTime": "2026-12-20T14:48:00Z",
+          "routeShortName": "RV1", "routeColor": "E32017", "headsign": "Tower Gateway",
+          "from": { "name": "Covent Garden", "tz": "Europe/London", "track": "K" }, "to": { "name": "Tate Modern" },
+          "intermediateStops": [{ "name": "Aldwych" }, { "name": "Waterloo Bridge" }, { "name": "Blackfriars" }] },
+        { "mode": "WALK", "duration": 180, "distance": 200, "startTime": "2026-12-20T14:48:00Z", "endTime": "2026-12-20T14:51:00Z",
+          "from": { "name": "Tate Modern" }, "to": { "name": "END" } }
+      ] },
+    { "duration": 1200, "startTime": "2026-12-20T14:34:00Z", "endTime": "2026-12-20T14:54:00Z", "transfers": 1,
+      "legs": [
+        { "mode": "WALK", "duration": 120, "distance": 150, "startTime": "2026-12-20T14:34:00Z", "endTime": "2026-12-20T14:36:00Z",
+          "from": { "name": "START" }, "to": { "name": "Covent Garden Station" } },
+        { "mode": "SUBWAY", "duration": 360, "startTime": "2026-12-20T14:36:00Z", "endTime": "2026-12-20T14:42:00Z",
+          "routeShortName": "", "displayName": "Piccadilly", "routeColor": "003688", "routeTextColor": "FFFFFF", "headsign": "Cockfosters",
+          "from": { "name": "Covent Garden Station", "tz": "Europe/London" }, "to": { "name": "Holborn" }, "intermediateStops": [] },
+        { "mode": "SUBWAY", "duration": 420, "startTime": "2026-12-20T14:44:00Z", "endTime": "2026-12-20T14:51:00Z",
+          "routeShortName": "", "routeLongName": "Central", "routeColor": "DC241F", "headsign": "Epping",
+          "from": { "name": "Holborn" }, "to": { "name": "St. Paul's" }, "intermediateStops": [{ "name": "Chancery Lane" }] },
+        { "mode": "WALK", "duration": 180, "distance": 240, "startTime": "2026-12-20T14:51:00Z", "endTime": "2026-12-20T14:54:00Z",
+          "from": { "name": "St. Paul's" }, "to": { "name": "END" } }
+      ] },
+    { "duration": 1500, "startTime": "2026-12-20T14:30:00Z", "endTime": "2026-12-20T14:55:00Z", "transfers": 0,
+      "legs": [
+        { "mode": "WALK", "duration": 300, "distance": 380, "startTime": "2026-12-20T14:30:00Z", "endTime": "2026-12-20T14:35:00Z", "from": { "name": "START" }, "to": { "name": "Strand" } },
+        { "mode": "BUS", "duration": 1200, "startTime": "2026-12-20T14:35:00Z", "endTime": "2026-12-20T14:55:00Z", "routeShortName": "15", "headsign": "Blackwall", "from": { "name": "Strand" }, "to": { "name": "END" } }
+      ] }
+  ],
+  "previousPageCursor": "", "nextPageCursor": ""
+}

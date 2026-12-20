@@ -62,3 +62,9 @@ test('larger problems use annealing and still beat the entered order', () => {
   const best = x.cost(solve(x, rand)), entered = x.cost(asEntered(x));
   assert.ok(best < entered * 0.6, `${best} vs ${entered}`);
 });
+
+test('no lunch break when the day starts after lunch time', () => {
+  const mat = [[0, 10], [10, 0]], stops = [{ id: 'A', dur: 60, fix: null, win: null }];
+  assert.ok(!makeCtx({ start: 15 * 60, end: 0, ret: false, lunch: true, mat, stops }).items.some(i => i.pseudo));
+  assert.ok(makeCtx({ start: 9 * 60, end: 0, ret: false, lunch: true, mat, stops }).items.some(i => i.pseudo));
+});

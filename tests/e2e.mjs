@@ -5,7 +5,7 @@
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 import { spawn } from 'node:child_process';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 
 const OUT = 'tests/out'; mkdirSync(OUT, { recursive: true });
 const PORT = 8765;
@@ -38,22 +38,28 @@ const ROME = { elements: [
 ] };
 const DESC = { Q6373: 'musée national britannique consacré à l’histoire humaine', Q180788: 'musée d’art à Londres', Q160659: 'grande roue sur la rive sud de la Tamise', Q5933: 'église abbatiale gothique de Westminster', Q41225: 'tour horloge du palais de Westminster', Q193375: "musée d'art moderne à Londres" };
 
+const PLAN = readFileSync('tests/fixtures/transitous-plan.json', 'utf8');
+/** the recorded MOTIS answer, moved so that the first option leaves in 4 minutes */
+const planNow = () => { const d = Date.now() + 4 * 6e4 - Date.parse('2026-12-20T14:32:00Z'); return PLAN.replace(/"(\d{4}-\d\d-\d\dT[\d:]+Z)"/g, (_, t) => JSON.stringify(new Date(Date.parse(t) + d).toISOString())); };
+const GREENWICH = { lat: '51.4769', lon: '-0.0005', name: 'Royal Observatory', type: 'museum', category: 'tourism', osm_type: 'way', osm_id: 77, display_name: 'Royal Observatory, Greenwich, Londres', address: { city: 'Londres' }, extratags: { wikidata: 'Q209858', opening_hours: 'Mo-Su 10:00-17:00', fee: 'yes' } };
 const hav = (a, b) => { const t = Math.PI / 180, x = Math.sin((b[1] - a[1]) * t / 2) ** 2 + Math.cos(a[1] * t) * Math.cos(b[1] * t) * Math.sin((b[0] - a[0]) * t / 2) ** 2; return 12742000 * Math.asin(Math.sqrt(x)); };
 const pts = url => url.split('/driving/')[1].split('?')[0].split(';').map(s => s.split(',').map(Number));
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mN89+5dPQAH8ANvJiBTGQAAAABJRU5ErkJggg==', 'base64');
 
 const b = await chromium.launch();
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, geolocation: { latitude: 51.5113, longitude: -0.1235, accuracy: 20 }, permissions: ['geolocation'], locale: 'fr-FR', timezoneId: 'Europe/London' });
-const calls = [];
-await ctx.route(/overpass|nominatim|wikidata|routing\.openstreetmap|cartocdn/, async route => {
+const calls = [], bodies = [], plans = [];
+await ctx.route(/overpass|nominatim|wikidata|routing\.openstreetmap|cartocdn|transitous/, async route => {
   const u = route.request().url(); calls.push(u.split('?')[0]);
+  if (u.includes('transitous')) { plans.push(new URL(u).searchParams); return route.fulfill({ contentType: 'application/json', body: planNow(), headers: { 'access-control-allow-origin': '*' } }); }
   if (u.includes('cartocdn')) return route.fulfill({ status: 200, contentType: 'image/png', body: PNG });
   if (u.includes('/reverse')) {
     const lat = +new URL(u).searchParams.get('lat');
     return route.fulfill({ json: lat > 45 ? { address: { city: 'Londres', country: 'Royaume-Uni', country_code: 'gb', state: 'Angleterre' } } : { address: { city: 'Rome', country: 'Italie', country_code: 'it', state: 'Latium' } } });
   }
+  if (u.includes('/search') && /greenwich/i.test(u)) return route.fulfill({ json: [GREENWICH] });
   if (u.includes('/search')) return route.fulfill({ json: [{ lat: '41.8933', lon: '12.4829', name: 'Rome', type: 'city', addresstype: 'city', category: 'place', display_name: 'Rome, Roma Capitale, Latium, Italie', address: { city: 'Rome', country: 'Italie', country_code: 'it', state: 'Latium' } }] });
-  if (u.includes('overpass')) { const body = decodeURIComponent(route.request().postData() || ''); return route.fulfill({ json: body.includes('41.') ? ROME : LONDON }); }
+  if (u.includes('overpass')) { const body = decodeURIComponent(route.request().postData() || ''); bodies.push(body); return route.fulfill({ json: body.includes('41.') ? ROME : LONDON }); }
   if (u.includes('wikidata')) { const ids = new URL(u).searchParams.get('ids').split('|'); return route.fulfill({ json: { entities: Object.fromEntries(ids.map(i => [i, DESC[i] ? { descriptions: { fr: { value: DESC[i] } } } : {}])) } }); }
   if (u.includes('/table/')) { const p = pts(u); return route.fulfill({ json: { code: 'Ok', durations: p.map(a => p.map(c => hav(a, c) * 1.3 / 1.35)) } }); }
   if (u.includes('/route/')) { const p = pts(u); return route.fulfill({ json: { code: 'Ok', routes: [{ geometry: { coordinates: p }, legs: p.slice(1).map((c, i) => ({ duration: hav(p[i], c) * 1.3 / 1.35, distance: hav(p[i], c) * 1.3 })) }] } }); }
@@ -78,9 +84,35 @@ console.log('paid:', await txt('#count'));
 await page.click('#pr-all');
 await page.click('[data-a=open][data-id=n1]'); await page.waitForTimeout(100);
 await shot('2-detail');
+await page.click('[data-a=open][data-id=n1]');
+
+// several categories at once: parks and markets only
+await page.click('[data-a=cat][data-v=parcs]'); await page.click('[data-a=cat][data-v=marches]'); await page.waitForTimeout(150);
+console.log('parks + markets:', await txt('#count'), '|', (await page.$$eval('#places .pname', e => e.map(x => x.textContent))).join(', '));
+await shot('2b-parcs-marches');
+// a wider radius downloads only those two categories
+await page.selectOption('#radius', '20000'); await page.waitForTimeout(1200);
+const far = bodies.at(-1);
+console.log('20 km query:', /around:20000/.test(far), '| clauses:', far.split('\n').filter(l => l.startsWith('nwr')).map(l => l.match(/"(leisure|amenity|tourism|historic)"/)[1]).join(','), '|', await txt('#count'));
+await page.selectOption('#radius', '2000'); await page.click('[data-a=cat][data-v=all]'); await page.waitForTimeout(300);
+console.log('back to all:', await txt('#count'));
+
+// how to get there: real lines from the current position
+await page.click('[data-a=open][data-id=n15]');
+await page.waitForSelector('#places .its', { timeout: 5000 });
+console.log('Tate Modern, y aller:', (await page.$eval('#places .go', e => e.innerText)).replace(/\n/g, ' | '));
+console.log('transitous request:', plans.length, plans[0] && ['fromPlace', 'toPlace', 'language'].map(k => k + '=' + plans[0].get(k)).join(' '));
+await page.$eval('#places .go', e => e.scrollIntoView({ block: 'center' }));
+await shot('2c-y-aller');
+await page.click('[data-a=open][data-id=n15]');
 
 for (const id of ['n15', 'n1', 'n3', 'n6', 'n4', 'n2']) await page.click(`[data-a=toggle][data-id=${id}]`);
+await page.fill('#q', 'Greenwich'); await page.press('#q', 'Enter'); await page.waitForSelector('[data-a=sadd]');
+await page.click('[data-a=sadd]'); await page.click('[data-a=closes]');
 await page.click('#t-jour'); await page.waitForTimeout(400);
+const nPlans = plans.length;
+await page.click('[data-a=legtr]'); await page.waitForSelector('.legtr .its', { timeout: 5000 });
+console.log('plan transit leg:', (await page.$eval('.legtr', e => e.innerText)).replace(/\n/g, ' | ').slice(0, 220), '| requests:', plans.length - nPlans);
 console.log('sum:', await txt('#sum'));
 console.log('issues:', await page.$eval('#issues', e => e.innerText));
 console.log('timeline:\n' + (await txt('#tl')));

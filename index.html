@@ -37,11 +37,11 @@
       </div>
       <label class="sel"><span class="sr">Rayon</span>
         <select id="radius">
-          <option value="500">500 m</option><option value="1000">1 km</option><option value="2000">2 km</option><option value="5000">5 km</option>
+          <option value="500">500 m</option><option value="1000">1 km</option><option value="2000">2 km</option><option value="5000">5 km</option><option value="10000">10 km</option><option value="20000">20 km</option>
         </select>
       </label>
     </div>
-    <div class="chips" id="cats" role="group" aria-label="Catégorie"></div>
+    <div class="chips" id="cats" role="group" aria-label="Catégories (plusieurs choix possibles)"></div>
     <div class="listhd">
       <span id="count"></span>
       <span class="right">
@@ -50,6 +50,9 @@
       </span>
     </div>
     <ul class="places" id="places"></ul>
+    <p class="fine" id="about">Lieux, horaires et tarifs : © contributeurs <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>.
+      Lignes de transport : <a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous et ses sources</a>.
+      Application libre et gratuite (licence MIT), code source et contact : <a href="https://github.com/GatienRDA/etapes" target="_blank" rel="noopener">github.com/GatienRDA/etapes</a>.</p>
   </section>
 
   <!-- JOURNÉE -->
@@ -80,7 +83,7 @@
         <button class="btn ghost" data-a="copy">Copier le programme</button>
         <button class="btn ghost" data-a="share" id="sharebtn" hidden>Partager</button>
       </div>
-      <p class="fine" id="fine">Temps de marche calculés avec OSRM sur les rues d'OpenStreetMap. Temps en transports estimés. Horaires et tarifs issus d'OpenStreetMap : à vérifier sur place.</p>
+      <p class="fine" id="fine">Temps de marche calculés avec OSRM sur les rues d'OpenStreetMap. Dans le programme, les trajets en transports sont estimés ; « Voir les lignes » donne les vraies lignes et horaires (<a href="https://transitous.org/sources/" target="_blank" rel="noopener">Transitous</a>). Horaires et tarifs des lieux issus d'OpenStreetMap : à vérifier sur place.</p>
     </div>
   </section>
 

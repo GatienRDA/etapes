@@ -45,19 +45,35 @@ export const CATS = [
   ['marches', 'Marchés'], ['spectacles', 'Spectacles'], ['loisirs', 'Loisirs']
 ];
 
-/** Overpass QL for notable places within r metres. Beyond 1.5 km only places with a Wikidata entry, to keep it light. */
-export function overpassQuery(lat, lng, r) {
-  const a = `(around:${Math.round(r)},${lat.toFixed(5)},${lng.toFixed(5)})`;
-  const wide = r > 1500 ? '["wikidata"]' : '';
-  return `[out:json][timeout:25];(
-nwr["tourism"~"^(museum|gallery|attraction|viewpoint|zoo|aquarium|theme_park)$"]["name"]${a};
-nwr["tourism"="artwork"]["name"]["wikidata"]${a};
-nwr["historic"~"^(monument|castle|palace|fort|ruins|archaeological_site|city_gate|tower)$"]["name"]${wide}${a};
-nwr["historic"="memorial"]["name"]["wikidata"]${a};
-nwr["leisure"~"^(park|garden|nature_reserve)$"]["name"]${wide}${a};
-nwr["amenity"~"^(marketplace|theatre|arts_centre|planetarium)$"]["name"]${wide}${a};
-nwr["amenity"="place_of_worship"]["name"]["wikidata"]${a};
-);out center tags qt;`;
+/**
+ * What to ask Overpass for, by category. The filter gets stricter as the radius grows, so that a
+ * 20 km search stays light: [up to 1.5 km, up to 5 km, beyond]; null leaves the clause out
+ * (beyond 5 km, notable churches, memorials and artworks still come through tourism=attraction).
+ */
+const CLAUSES = [
+  ['musees', 'nwr["tourism"~"^(museum|gallery)$"]', ['', '', '["wikidata"]']],
+  ['musees', 'nwr["amenity"="arts_centre"]', ['', '', '["wikidata"]']],
+  ['monuments', 'nwr["tourism"="attraction"]', ['', '', '["wikipedia"]']],
+  ['monuments', 'nwr["historic"~"^(monument|castle|palace|fort|ruins|archaeological_site|city_gate|tower)$"]', ['', '["wikidata"]', '["wikipedia"]']],
+  ['monuments', 'nwr["tourism"="artwork"]', ['["wikidata"]', '["wikidata"]', null]],
+  ['monuments', 'nwr["historic"="memorial"]', ['["wikidata"]', '["wikidata"]', null]],
+  ['monuments', 'nwr["amenity"="place_of_worship"]', ['["wikidata"]', '["wikidata"]', null]],
+  ['vues', 'nwr["tourism"="viewpoint"]', ['', '', '']],
+  ['loisirs', 'nwr["tourism"~"^(zoo|aquarium|theme_park)$"]', ['', '', '']],
+  ['loisirs', 'nwr["amenity"="planetarium"]', ['', '', '']],
+  ['parcs', 'nwr["leisure"~"^(park|garden|nature_reserve)$"]', ['', '["wikidata"]', '["wikidata"]']],
+  ['marches', 'nwr["amenity"="marketplace"]', ['', '', '']],
+  ['spectacles', 'nwr["amenity"="theatre"]', ['', '', '["wikidata"]']]
+];
+export const tierOf = r => (r <= 1500 ? 0 : r <= 5000 ? 1 : 2);
+/** beyond 5 km only the chosen categories are downloaded (below that, all of them, and the filter is instant) */
+export const fetchCats = (r, cats) => (tierOf(r) === 2 && cats?.length ? [...cats].sort() : []);
+
+/** Overpass QL for notable places within r metres, for some categories (empty: all) */
+export function overpassQuery(lat, lng, r, cats = []) {
+  const a = `(around:${Math.round(r)},${lat.toFixed(5)},${lng.toFixed(5)})`, t = tierOf(r);
+  const lines = CLAUSES.filter(([c, , f]) => f[t] !== null && (!cats.length || cats.includes(c))).map(([, q, f]) => `${q}["name"]${f[t]}${a};`);
+  return `[out:json][timeout:${t === 2 ? 50 : 25}];(\n${lines.join('\n')}\n);out center tags qt;`;
 }
 
 function kindOf(t) {
@@ -108,12 +124,12 @@ export function parseOverpass(json, center) {
   return out;
 }
 
-export async function nearby(lat, lng, r) {
-  const body = 'data=' + encodeURIComponent(overpassQuery(lat, lng, r));
+export async function nearby(lat, lng, r, cats = []) {
+  const body = 'data=' + encodeURIComponent(overpassQuery(lat, lng, r, cats));
   let last;
   for (const url of OVERPASS) {
     try {
-      const j = await fetchJSON(url, { method: 'POST', body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }, 30000);
+      const j = await fetchJSON(url, { method: 'POST', body, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }, tierOf(r) === 2 ? 60000 : 30000);
       return parseOverpass(j, { lat, lng });
     } catch (e) { last = e; }
   }

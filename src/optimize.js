@@ -21,7 +21,8 @@ export function makeCtx(inp) {
   const byK = [null]; inp.stops.forEach((s, i) => (byK[i + 1] = s));
   const M = inp.mat;
   const items = ok.slice();
-  if (inp.lunch) items.push({ id: 'lunch', pseudo: true, dur: LUNCH.dur });
+  // no lunch break when the day starts after lunch time (planning in the afternoon)
+  if (inp.lunch && inp.start < LUNCH.to) items.push({ id: 'lunch', pseudo: true, dur: LUNCH.dur });
 
   /** wait and penalty when arriving at t */
   function fit(t, s) {

@@ -1,28 +1,31 @@
 // Étapes: places around you, an optimised day plan, and practical guidance while you walk it.
-import { $, $$, esc, fm, fd, pm, fkm, todayStr, nowMin, fdate, nrm, debounce, store, safeUrl } from './util.js';
-import { km, walkEst, chooseLeg, watchPosition, geoPermission, gmapsDir, cardinal, bearing } from './geo.js';
-import { applyTheme } from './theme.js';
+import { $, $$, esc, fm, fd, pm, fkm, todayStr, nowMin, fdate, dOf, nrm, debounce, store, safeUrl } from './util.js';
+import { km, walkEst, transitEst, chooseLeg, watchPosition, geoPermission, gmapsDir, cardinal, bearing } from './geo.js';
+import { applyTheme, contrast } from './theme.js';
 import { loadHours, hoursReady, dayIntervals, ivText, statusAt, weekText } from './hours.js';
-import { nearby, reverse, search, descriptions, CATS } from './osm.js';
+import { nearby, reverse, search, descriptions, CATS, fetchCats } from './osm.js';
+import { plan as transitPlan, lineLabel, SOURCES } from './transit.js';
 import { walkMatrix, walkRoute, walkMin } from './routing.js';
 import { makeCtx, solve, asEntered, conflicts } from './optimize.js';
 
 /* ---------------- state ---------------- */
 const KEY = 'etapes.v2';
 const defaults = () => ({
-  v: 2, zone: null, radius: 1000, price: 'all', cat: 'all', openNow: false, sort: 'dist',
+  v: 2, zone: null, radius: 2000, price: 'all', cats: [], openNow: false, sort: 'dist',
   places: {}, sel: [], custFrom: null,
   day: { date: todayStr(), start: '09:30', end: '19:00', mode: 'mix', lunch: true, ret: false, from: 'gps' },
   run: null
 });
 let S = store.get(KEY, null);
 if (!S || S.v !== 2) S = defaults();
+// one category at a time before; now any set of categories (empty: all)
+if ('cat' in S) { if (!S.cats) S.cats = S.cat && S.cat !== 'all' ? [S.cat] : []; delete S.cat; }
 for (const [k, v] of Object.entries(defaults())) if (S[k] === undefined) S[k] = v;
 if (!S.run && S.day.date < todayStr()) S.day.date = todayStr();
 const save = debounce(() => store.set(KEY, S), 250);
 
 let pos = null, geo = 'unknown', stopWatch = null, high = false;
-let near = [], nearState = 'idle', nearKey = '', nearCenter = null, shown = 60, openId = null, lastListPos = null;
+let near = [], nearState = 'idle', nearMeta = null, loadingMeta = null, shown = 60, openId = null, lastListPos = null;
 let sres = null, view = 'autour', routeVer = 0;
 
 const OUTDOOR = new Set(['viewpoint', 'artwork', 'monument', 'memorial', 'ruins', 'city_gate', 'park', 'nature_reserve']);
@@ -71,32 +74,43 @@ function onPos(p) {
 
 /* ---------------- places around ---------------- */
 const NEAR_CACHE = 'etapes.near';
+const RADII = [500, 1000, 2000, 5000, 10000, 20000];
+const fr = r => r >= 1000 ? r / 1000 + ' km' : r + ' m';
+/** does a loaded set of places (lat, lng, r, cats fetched) cover the current centre, radius and categories? */
+function covers(m, c, need) {
+  return !!m && m.r === S.radius && km(m, c) < S.radius / 4000 &&
+    (!(m.cats || []).length || (need.length > 0 && need.every(x => m.cats.includes(x))));
+}
 async function loadNearby(force) {
   const c = center(); if (!c) return;
-  const k = `${c.lat.toFixed(3)},${c.lng.toFixed(3)},${S.radius}`;
-  if (!force && nearCenter && nearState !== 'error' && km(nearCenter, c) < S.radius / 4000 && nearKey.endsWith(',' + S.radius)) return;
-  if (!force && nearState === 'loading') return;
+  const need = fetchCats(S.radius, S.cats);
+  if (!force && nearState !== 'error' && nearState !== 'loading' && covers(nearMeta, c, need)) return;
+  if (!force && nearState === 'loading' && covers(loadingMeta, c, need)) return;
   const cached = store.get(NEAR_CACHE, null);
-  if (!force && cached && cached.r === S.radius && km(cached, c) < S.radius / 4000 && Date.now() - cached.at < 864e5) {
-    near = cached.list; nearState = 'ok'; nearKey = k; nearCenter = c; renderList(); return;
+  if (!force && cached && covers({ ...cached, cats: cached.cats || [] }, c, need) && Date.now() - cached.at < 864e5) {
+    near = cached.list; nearState = 'ok'; nearMeta = { lat: cached.lat, lng: cached.lng, r: cached.r, cats: cached.cats || [] }; loadingMeta = null;
+    renderList(); if (view === 'carte') drawMap(); return;
   }
-  nearState = 'loading'; nearKey = k; nearCenter = c; renderList();
+  const meta = { lat: c.lat, lng: c.lng, r: S.radius, cats: need };
+  loadingMeta = meta; nearState = 'loading'; renderList();
   try {
-    near = await nearby(c.lat, c.lng, S.radius);
-    nearState = 'ok';
-    store.set(NEAR_CACHE, { lat: c.lat, lng: c.lng, r: S.radius, at: Date.now(), list: near.slice().sort((a, b) => b.score - a.score).slice(0, 250) });
+    const list = await nearby(c.lat, c.lng, S.radius, need);
+    if (loadingMeta !== meta) return; // replaced by a newer search
+    near = list; nearMeta = meta; loadingMeta = null; nearState = 'ok';
+    store.set(NEAR_CACHE, { ...meta, at: Date.now(), list: near.slice().sort((a, b) => b.score - a.score).slice(0, 250) });
     renderList(); if (view === 'carte') drawMap();
-    const need = near.filter(p => p.wd && !p.desc).sort((a, b) => b.score - a.score).slice(0, 100).map(p => p.wd);
-    if (need.length) {
-      const d = await descriptions(need).catch(() => ({}));
+    const ids = near.filter(p => p.wd && !p.desc).sort((a, b) => b.score - a.score).slice(0, 100).map(p => p.wd);
+    if (ids.length) {
+      const d = await descriptions(ids).catch(() => ({}));
       for (const p of near) if (!p.desc && d[p.wd]) p.desc = d[p.wd];
       for (const s of Object.values(S.places)) if (!s.desc && d[s.wd]) s.desc = d[s.wd];
       renderList();
     }
   } catch {
-    nearState = 'error'; renderList();
+    if (loadingMeta === meta) { loadingMeta = null; nearState = 'error'; renderList(); }
   }
 }
+const loadSoon = debounce(() => loadNearby(), 700);
 
 function priceTag(p) {
   const probable = p.feeSrc === 'type' ? ' (probable)' : '';
@@ -112,12 +126,70 @@ function statusOf(p, dateStr = todayStr(), m = nowMin()) {
 function filtered() {
   let l = near.filter(p =>
     (S.price === 'all' || p.fee === S.price) &&
-    (S.cat === 'all' || p.cat === S.cat));
+    (!S.cats.length || S.cats.includes(p.cat)));
   if (S.openNow) l = l.filter(p => ['open', 'always'].includes(statusOf(p).k));
   const c = center();
   for (const p of l) p.d = c ? km(c, p) : 0;
   l.sort(S.sort === 'dist' ? (a, b) => a.d - b.d : (a, b) => b.score - a.score);
   return l;
+}
+
+/* ---------------- getting there: walking or public transport ---------------- */
+/** quick estimate shown in the list (no request): walk up to 25 min, else public transport */
+const reach = d => { const w = walkEst(d); return w <= 25 ? `${Math.round(w)} min à pied` : `≈ ${Math.round(transitEst(d))} min en transports`; };
+/** where trips start: the GPS position when it is the centre of the list, else the centre of the explored zone */
+const origin = () => (S.zone?.src !== 'manual' && pos) ? { name: 'ta position', lat: pos.lat, lng: pos.lng, gps: true } : S.zone ? { name: 'le centre de ' + S.zone.name, lat: S.zone.lat, lng: S.zone.lng } : null;
+
+// itineraries asked to Transitous, one request per user action, kept 10 minutes
+const TR = new Map(), LEGS = new Map(), trOpen = new Set();
+const fresh = (e, a, d = 0.3) => !!e && Date.now() - e.at < 6e5 && (!a || km(e.a, a) < d);
+function trFetch(key, a, b, when) {
+  const e = { st: 'loading', a, at: Date.now() };
+  TR.set(key, e);
+  transitPlan(a, b, when).then(v => { e.st = 'ok'; e.v = v; }, () => { e.st = 'err'; })
+    .finally(() => { if (TR.get(key) === e) { renderList(); if (view === 'jour') renderPlan(); } });
+}
+const tfmt = (ms, tz) => { try { return new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: tz || undefined }).format(ms); } catch { return new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(ms); } };
+function badge(l) {
+  const bg = l.color || '', fg = l.text || (bg ? (contrast(bg, '#ffffff') >= contrast(bg, '#000000') ? '#ffffff' : '#000000') : '');
+  return `<span class="ln" title="${esc(lineLabel(l))}"${bg ? ` style="background:${bg};color:${fg};border-color:${bg}"` : ''}>${esc(l.line || l.name)}</span>`;
+}
+const chain = it => it.legs.map(l => l.street ? `<span class="wk">${ICON.walk}${l.min}</span>` : badge(l)).join('<span class="sep">›</span>');
+function legLine(l, last) {
+  if (l.street) return `<li>${l.mode === 'WALK' ? 'Marcher' : esc(l.name)} ${l.min} min${l.m >= 50 ? ` (${fkm(l.m / 1000)})` : ''}${l.to ? ` jusqu'à ${esc(l.to)}` : last ? " jusqu'à l'arrivée" : ''}</li>`;
+  const n = l.stops ? ` · ${l.stops} arrêt${l.stops > 1 ? 's' : ''}` : '';
+  return `<li>${badge(l)} ${l.line ? esc(l.name) + ' ' : ''}${l.dir ? `direction <b>${esc(l.dir)}</b>` : ''}<div class="sm">${tfmt(l.dep, l.tz)} ${esc(l.from || 'départ')}${l.track ? ` (quai ${esc(l.track)})` : ''} → ${tfmt(l.arr, l.tz)} ${esc(l.to || 'arrivée')}${n}</div></li>`;
+}
+/** the answer for one trip: best option in detail, up to two others as one line each */
+function trHtml(e, a, b, opts = {}) {
+  const gm = `<a href="${gmapsDir(a, b, 'transit')}" target="_blank" rel="noopener">Google Maps</a>`;
+  const src = `<p class="fine tsrc">Lignes et horaires : <a href="${SOURCES}" target="_blank" rel="noopener">Transitous et ses sources</a> · ${gm}</p>`;
+  if (!e || e.st === 'loading') return '<p class="meta">Recherche des lignes…</p>';
+  if (e.st === 'err') return `<p class="meta">Itinéraire en transports indisponible pour le moment (≈ ${Math.round(transitEst(km(a, b)))} min estimées). ${gm}</p>`;
+  const v = e.v, d = km(a, b), wm = v.walk || (d < 8 ? walkMin(a, b) : 0);
+  const walk = wm ? `<p class="meta">À pied : ${v.walk ? '' : '≈ '}${fd(wm)}${v.its.length && v.its[0].min >= wm ? ', plus rapide que les transports' : ''}.</p>` : '';
+  if (!v.its.length) return `<p class="meta">Aucun transport en commun trouvé pour ce trajet (pas de ligne proche, ou horaires absents des données).</p>${walk}${src}`;
+  const head = (it, i) => {
+    const wait = Math.round((it.dep - Date.now()) / 6e4);
+    return `<div class="ith"><b>${tfmt(it.dep, it.tz)} → ${tfmt(it.arr, it.tz)}</b> · ${fd(it.min)}${it.transfers ? ` · ${it.transfers} correspondance${it.transfers > 1 ? 's' : ''}` : ' · direct'}${i === 0 && opts.now && wait >= 1 && wait <= 90 ? ` · départ dans ${wait} min` : ''}</div><div class="chain">${chain(it)}</div>`;
+  };
+  const [best, ...rest] = v.its;
+  return `<div class="its"><div class="it">${head(best, 0)}<ul class="legs">${best.legs.map((l, i) => legLine(l, i === best.legs.length - 1)).join('')}</ul></div>
+    ${rest.map((it, i) => `<div class="it alt">${head(it, i + 1)}</div>`).join('')}</div>${walk}${src}`;
+}
+/** "Y aller" block in a place's details, from the position (or the explored zone) */
+function goHtml(p) {
+  const a = origin(); if (!a) return '';
+  const d = km(a, p);
+  if (d > 60) return `<div><b>Y aller</b> : à ${fkm(d)} de ${esc(a.name)}. <a href="${gmapsDir(a, p, 'transit')}" target="_blank" rel="noopener">Itinéraire</a></div>`;
+  const w = walkMin(a, p);
+  if (w <= 12) return `<div><b>Y aller</b> depuis ${esc(a.name)} : à pied, ${fd(w)} (${fkm(d)}) · <a href="${gmapsDir(a, p, 'walk')}" target="_blank" rel="noopener">itinéraire</a></div>`;
+  const key = 'p:' + p.id;
+  let e = TR.get(key);
+  if (!e || (e.st !== 'loading' && !fresh(e) )) { trFetch(key, a, p, new Date()); e = TR.get(key); }
+  const act = e.st === 'err' ? 'Réessayer' : e.st === 'ok' && !fresh(e, a) ? 'Actualiser depuis ici' : '';
+  const moved = act ? ` <button class="lnk" data-a="trre" data-id="${esc(p.id)}">${act}</button>` : '';
+  return `<div class="go"><div><b>Y aller</b> depuis ${esc(a.name)} · ${fkm(d)}${moved}</div>${trHtml(e, a, p, { now: true })}</div>`;
 }
 
 /* ---------------- day plan ---------------- */
@@ -220,16 +292,24 @@ const ICON = {
   eat: '<svg viewBox="0 0 24 24"><path d="M7 3v8a2 2 0 0 0 4 0V3M9 13v8M16 21V3c-2 1-3 4-3 7h3"/></svg>',
   flag: '<svg viewBox="0 0 24 24"><path d="M6 21V4h11l-2 4 2 4H6"/></svg>'
 };
-function legText(s) {
+function legText(s, link = true) {
   return s.k === 'walk'
     ? `${Math.round(s.min)} min à pied · ${fkm(s.km)}`
-    : `≈ ${Math.round(s.min)} min en transports · ${fkm(s.km)} · <a href="${gmapsDir(s.a, s.b, 'transit')}" target="_blank" rel="noopener">trajet</a>`;
+    : `≈ ${Math.round(s.min)} min en transports · ${fkm(s.km)}${link ? ` · <a href="${gmapsDir(s.a, s.b, 'transit')}" target="_blank" rel="noopener">trajet</a>` : ''}`;
+}
+/** a public transport leg of the plan: its lines on demand, for the planned departure time */
+const r3 = p => p.lat.toFixed(3) + ',' + p.lng.toFixed(3);
+function legTransit(s, date) {
+  const k = `l:${r3(s.a)}>${r3(s.b)}@${date}`, open = trOpen.has(k);
+  const t = dOf(date); t.setMinutes(Math.round(s.at));
+  LEGS.set(k, { a: s.a, b: s.b, when: t < new Date() ? new Date() : t });
+  return ` · <button class="lnk" data-a="legtr" data-k="${esc(k)}" aria-expanded="${open}">${open ? 'Masquer les lignes' : 'Voir les lignes'}</button>${open ? `<div class="legtr">${trHtml(TR.get(k), s.a, s.b, { now: date === todayStr() })}</div>` : ''}`;
 }
 function timeline(steps, opts = {}) {
   let n = opts.n0 || 0;
   return steps.map(s => {
     if (s.k === 'start') return `<li><span class="tm">${fm(s.at)}</span><span class="g">${ICON.flag}</span><span>Départ · <span class="muted">${esc(s.pt.name)}</span></span></li>`;
-    if (s.k === 'walk' || s.k === 'transit') return `<li class="lg"><span></span><span class="g">${ICON[s.k]}</span><span>${legText(s)}${s.home ? ' · retour' : ''}</span></li>`;
+    if (s.k === 'walk' || s.k === 'transit') return `<li class="lg"><span></span><span class="g">${ICON[s.k]}</span><span>${legText(s, false)}${s.home ? ' · retour' : ''}${s.k === 'transit' ? legTransit(s, opts.date || S.day.date) : ''}</span></li>`;
     if (s.k === 'eat') return `<li><span class="tm">${fm(s.at)}</span><span class="g">${ICON.eat}</span><span>Déjeuner <span class="muted">· ${s.here ? 'sur place à' : 'près de'} ${esc(s.near)} · jusqu'à ${fm(s.end)}</span></span></li>`;
     if (s.k === 'do') {
       n++;
@@ -313,17 +393,24 @@ function renderLive() {
     const p = S.places[L.head], leg = L.steps.find(s => (s.k === 'walk' || s.k === 'transit') && s.id === L.head), vis = L.steps.find(s => s.k === 'do' && s.id === L.head);
     const plannedArr = R.planned?.[L.head], delta = plannedArr != null && vis ? Math.round(vis.arr - plannedArr) : 0;
     const dist = km(L.origin, p), dir = cardinal(bearing(L.origin, p));
+    let lines = '';
+    if (L.today && leg?.k === 'transit') {
+      const k = 'live:' + L.head;
+      if (!fresh(TR.get(k), L.origin, 1) && TR.get(k)?.st !== 'loading') trFetch(k, L.origin, p, new Date());
+      lines = `<div class="legtr">${trHtml(TR.get(k), L.origin, p, { now: true })}</div>`;
+    }
     card = `<div class="livec"><div class="k">Prochain lieu</div><h3>${esc(p.name)}</h3>
       <p class="big">${fkm(dist)} vers ${dir} · ${leg ? (leg.k === 'walk' ? Math.round(leg.min) + ' min à pied' : '≈ ' + Math.round(leg.min) + ' min en transports') : ''}</p>
       <p class="meta">Arrivée estimée ${vis ? fm(vis.arr) : '–'}${delta >= 5 ? ` · <span class="delta late">${fd(delta)} de retard sur le programme</span>` : delta <= -5 ? ` · <span class="delta">${fd(-delta)} d'avance</span>` : ''}</p>
       <p class="meta">${esc(statusOf(p, R.date, vis ? vis.arr : L.now).t)} · ${priceTag(p)}${vis?.w >= 5 ? ` · ouvre à ${fm(vis.at)}` : ''}</p>
+      ${lines}
       <div class="row"><a class="btn" href="${gmapsDir(L.origin, p, leg?.k)}" target="_blank" rel="noopener">Itinéraire</a><button class="btn ghost" data-a="arrive">Je suis arrivé</button><button class="btn ghost" data-a="skip">Passer</button></div></div>`;
   }
   const remainN = L.rem.filter(id => id !== 'lunch').length;
   const doneList = done.map(id => `<li class="done"><span class="tm">${R.st[id].done != null ? fm(R.st[id].done) : ''}</span><span class="g">✓</span><span>${esc(name(id))}</span></li>`).join('');
   $('#live').innerHTML = `${card}
     ${L.head ? `<p class="sum" style="margin-top:14px">Fin estimée <b>${fm(L.D.end)}</b> · ${remainN} lieu${remainN > 1 ? 'x' : ''} restant${remainN > 1 ? 's' : ''}${L.today ? '' : ' · simulation (programme prévu le ' + esc(fdate(R.date)) + ')'}</p>` : ''}
-    <ol class="tl">${doneList}${timeline(L.steps.filter(s => s.k !== 'start'), { n0: 0, cur: L.head })}</ol>
+    <ol class="tl">${doneList}${timeline(L.steps.filter(s => s.k !== 'start'), { n0: 0, cur: L.head, date: R.date })}</ol>
     <div class="actions">${L.head ? '<button class="btn ghost" data-a="reopt">Réoptimiser l\'ordre restant</button>' : ''}<button class="btn ghost" data-a="stopday">Arrêter le programme</button></div>`;
 }
 
@@ -344,41 +431,42 @@ function renderFilters() {
   $('#radius').value = String(S.radius);
   $('#opennow').checked = S.openNow;
   $('#sort').value = S.sort;
-  $('#cats').innerHTML = CATS.map(([k, l]) => `<button data-a="cat" data-v="${k}" aria-pressed="${S.cat === k}">${l}</button>`).join('');
+  $('#cats').innerHTML = CATS.map(([k, l]) => `<button data-a="cat" data-v="${k}" aria-pressed="${k === 'all' ? !S.cats.length : S.cats.includes(k)}">${l}</button>`).join('');
 }
 function renderList() {
   const ul = $('#places'), cnt = $('#count');
   if (nearState === 'loading' && !near.length) { cnt.textContent = ''; ul.innerHTML = '<li class="empty">Chargement des lieux autour…</li>'; return; }
   if (nearState === 'error' && !near.length) { cnt.textContent = ''; ul.innerHTML = '<li class="empty">Impossible de charger les lieux (réseau ou service OpenStreetMap occupé). <button class="lnk" data-a="retry">Réessayer</button></li>'; return; }
   if (!center()) { cnt.textContent = ''; ul.innerHTML = ''; return; }
-  const l = filtered(), r = S.radius >= 1000 ? S.radius / 1000 + ' km' : S.radius + ' m';
-  cnt.textContent = nearState === 'loading' ? 'Mise à jour…' : `${l.length} lieu${l.length > 1 ? 'x' : ''} à moins de ${r}`;
-  if (!l.length) { ul.innerHTML = `<li class="empty">${near.length ? 'Aucun lieu avec ces filtres.' : 'Aucun lieu trouvé dans ce rayon.'} ${S.radius < 5000 ? '<button class="lnk" data-a="wider">Élargir le rayon</button>' : ''}</li>`; return; }
-  const c = center();
+  const l = filtered(), r = fr(S.radius);
+  const which = S.cats.length ? ' · ' + CATS.filter(([k]) => S.cats.includes(k)).map(([, t]) => t.toLowerCase()).join(', ') : '';
+  cnt.textContent = nearState === 'loading' ? (S.radius > 5000 ? `Recherche sur ${r}…` : 'Mise à jour…') : `${l.length} lieu${l.length > 1 ? 'x' : ''} à moins de ${r}${which}`;
+  if (!l.length && nearState === 'loading') { ul.innerHTML = `<li class="empty">Chargement des lieux à moins de ${r}…</li>`; return; }
+  if (!l.length) { ul.innerHTML = `<li class="empty">${near.length ? 'Aucun lieu avec ces filtres.' : 'Aucun lieu trouvé dans ce rayon.'} ${S.radius < RADII.at(-1) ? '<button class="lnk" data-a="wider">Élargir le rayon</button>' : ''}</li>`; return; }
   ul.innerHTML = l.slice(0, shown).map(p => {
     const st = statusOf(p), on = isSel(p.id);
     const stc = st.k === 'open' || st.k === 'always' ? 'st-open' : st.k === 'closed' ? 'st-closed' : '';
-    const more = openId === p.id ? detailHtml(p, c) : '';
+    const more = openId === p.id ? detailHtml(p) : '';
     return `<li><div class="prow"><div class="tx"><button class="pname" data-a="open" data-id="${esc(p.id)}" aria-expanded="${openId === p.id}">${esc(p.name)}</button>
-      <div class="meta">${esc(p.label)} · ${fkm(p.d)} · ${Math.round(walkEst(p.d))} min à pied</div>
+      <div class="meta">${esc(p.label)} · ${fkm(p.d)} · ${reach(p.d)}</div>
       <div class="meta">${priceTag(p)} · <span class="${stc}">${esc(st.t)}</span></div>
       ${p.desc && openId !== p.id ? `<div class="desc">${esc(p.desc)}</div>` : ''}</div>
       <button class="add${on ? ' on' : ''}" data-a="toggle" data-id="${esc(p.id)}" aria-pressed="${on}" aria-label="${on ? 'Retirer de' : 'Ajouter à'} ma journée : ${esc(p.name)}">${on ? '✓' : '+'}</button></div>${more}</li>`;
-  }).join('') + (l.length > shown ? `<li class="empty"><button class="lnk" data-a="more">Afficher ${Math.min(60, l.length - shown)} lieux de plus</button></li>` : '');
+  }).join('') + (l.length > shown ? `<li class="empty"><button class="lnk" data-a="more">Afficher ${Math.min(60, l.length - shown)} lieux de plus</button></li>` : '')
+    + (S.radius > 5000 ? `<li class="empty fine">Au-delà de 5 km, seuls les lieux les plus connus sont listés (fiche Wikipédia ou Wikidata).</li>` : '');
 }
-function detailHtml(p, c) {
+function detailHtml(p) {
   const wk = weekText(p.oh, todayStr(), where(p));
   const src = p.feeSrc === 'osm' ? "d'après OpenStreetMap" : p.feeSrc === 'type' ? "estimé d'après le type de lieu" : 'pas de tarif renseigné';
   const links = [
     p.web ? `<a href="${esc(safeUrl(p.web))}" target="_blank" rel="noopener">Site officiel</a>` : '',
     p.wp ? `<a href="${esc(safeUrl(p.wp))}" target="_blank" rel="noopener">Wikipédia</a>` : '',
-    c ? `<a href="${gmapsDir(c, p, 'walk')}" target="_blank" rel="noopener">Itinéraire</a>` : '',
     `<button class="lnk" data-a="showmap" data-id="${esc(p.id)}">Voir sur la carte</button>`
   ].filter(Boolean).join('');
   return `<div class="more">${p.desc ? `<div>${esc(p.desc)}</div>` : ''}
     <div><b>Horaires</b> : ${wk ? esc(wk) : (OUTDOOR.has(p.kind) && !p.oh ? 'accès libre' : 'non renseignés')}</div>
     <div><b>Prix</b> : ${p.fee === 'free' ? 'gratuit' : p.fee === 'paid' ? 'payant' : 'inconnu'}${p.feeNote ? ' (' + esc(p.feeNote) + ')' : ''}, ${src}</div>
-    <div><b>Visite conseillée</b> : ${fd(p.dur)}</div><div class="links">${links}</div></div>`;
+    <div><b>Visite conseillée</b> : ${fd(p.dur)}</div>${goHtml(p)}<div class="links">${links}</div></div>`;
 }
 function renderSearch() {
   const box = $('#sres');
@@ -540,10 +628,19 @@ document.addEventListener('click', e => {
       renderAll(); return;
     case 'backgps': S.zone = null; if (S.day.from === 'zone') S.day.from = 'gps'; save(); zoneFromPos(pos); loadNearby(true); renderGeo(); return;
     case 'price': S.price = b.dataset.v; shown = 60; break;
-    case 'cat': S.cat = b.dataset.v; shown = 60; break;
+    case 'cat': {
+      const v = b.dataset.v;
+      S.cats = v === 'all' ? [] : S.cats.includes(v) ? S.cats.filter(x => x !== v) : [...S.cats, v];
+      if (S.cats.length === CATS.length - 1) S.cats = []; // everything chosen = no filter
+      shown = 60; save(); renderFilters(); renderList(); if (view === 'carte') drawMap();
+      loadSoon(); // beyond 5 km only the chosen categories are downloaded
+      return;
+    }
     case 'open': openId = openId === id ? null : id; renderList(); return;
     case 'more': shown += 60; renderList(); return;
-    case 'wider': S.radius = S.radius < 1000 ? 1000 : S.radius < 2000 ? 2000 : 5000; save(); renderFilters(); loadNearby(true); return;
+    case 'wider': S.radius = RADII.find(r => r > S.radius) || RADII.at(-1); shown = 60; save(); renderFilters(); loadNearby(); return;
+    case 'trre': TR.delete('p:' + id); renderList(); return;
+    case 'legtr': { const k = b.dataset.k, L = LEGS.get(k); if (!L) return; if (trOpen.has(k)) trOpen.delete(k); else { trOpen.add(k); if (!fresh(TR.get(k)) || TR.get(k).st === 'err') trFetch(k, L.a, L.b, L.when); } renderPlan(); return; }
     case 'retry': loadNearby(true); return;
     case 'toggle': { const p = findPlace(id); if (!p) return; if (isSel(id)) { removePlace(id); toast('Retiré de ma journée'); } else { addPlace(p); toast('Ajouté à ma journée'); } map?.closePopup(); break; }
     case 'showmap': { const p = findPlace(id); go('carte'); setTimeout(() => drawMap(p), 50); return; }
@@ -573,7 +670,7 @@ document.addEventListener('click', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.dataset.fx !== undefined) { const it = S.sel[+t.dataset.fx]; if (it) it.fix = t.value; }
-  else if (t.id === 'radius') { S.radius = +t.value; shown = 60; save(); loadNearby(true); return; }
+  else if (t.id === 'radius') { S.radius = +t.value; shown = 60; save(); renderList(); loadNearby(); return; }
   else if (t.id === 'opennow') S.openNow = t.checked;
   else if (t.id === 'sort') S.sort = t.value;
   else if (t.id === 'date' && t.value) S.day.date = t.value;

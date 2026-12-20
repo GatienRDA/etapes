@@ -1,8 +1,8 @@
 // Offline support: the app shell is cached; map tiles are cached as they are viewed (up to 400).
 // Place data and routes always come from the network (the app keeps its own short cache).
-const V = 'etapes-v1';
+const V = 'etapes-v2';
 const SHELL = ['./', 'index.html', 'styles.css', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png',
-  'src/app.js', 'src/util.js', 'src/geo.js', 'src/theme.js', 'src/hours.js', 'src/osm.js', 'src/routing.js', 'src/optimize.js',
+  'src/app.js', 'src/util.js', 'src/geo.js', 'src/theme.js', 'src/hours.js', 'src/osm.js', 'src/routing.js', 'src/optimize.js', 'src/transit.js',
   'vendor/leaflet/leaflet-src.esm.js', 'vendor/leaflet/leaflet.css', 'vendor/opening_hours.mjs'];
 const TILES = 'etapes-tiles';
 

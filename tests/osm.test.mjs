@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseOverpass, feeOf, overpassQuery } from '../src/osm.js';
+import { parseOverpass, feeOf, overpassQuery, fetchCats } from '../src/osm.js';
 import { readable, contrast, accentFor } from '../src/theme.js';
 
 test('free or paid: OSM tag first, then the kind of place', () => {
@@ -31,6 +31,20 @@ test('parses Overpass elements, drops duplicates and unknown kinds', () => {
 test('query narrows to notable places beyond 1.5 km', () => {
   assert.ok(!/\["leisure"[^\n]*\["wikidata"\]/.test(overpassQuery(51.5, -0.12, 1000)));
   assert.ok(/\["leisure"[^\n]*\["wikidata"\]/.test(overpassQuery(51.5, -0.12, 5000)));
+  const far = overpassQuery(51.5, -0.12, 20000);
+  assert.ok(/timeout:50/.test(far));
+  assert.ok(!/place_of_worship|memorial|artwork/.test(far), 'beyond 5 km minor places are left out');
+  assert.ok(/"attraction"\]\["name"\]\["wikipedia"\]/.test(far));
+});
+
+test('several categories: only those are asked for, and only beyond 5 km', () => {
+  const q = overpassQuery(51.5, -0.12, 20000, ['parcs', 'marches']);
+  assert.ok(/leisure/.test(q) && /marketplace/.test(q));
+  assert.ok(!/museum|attraction|theatre|viewpoint/.test(q));
+  assert.equal(q.split('\n').length, 4);
+  assert.deepEqual(fetchCats(2000, ['parcs']), [], 'small radius: everything, filtered on the phone');
+  assert.deepEqual(fetchCats(10000, ['parcs', 'marches']), ['marches', 'parcs']);
+  assert.deepEqual(fetchCats(10000, []), []);
 });
 
 test('location accents stay readable on light and dark backgrounds', () => {

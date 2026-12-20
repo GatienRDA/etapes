@@ -52,8 +52,8 @@ label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
 .seg button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);font-weight:600}
 .filters{display:flex;gap:8px;margin-top:10px}
 .filters .sel{flex:0 0 96px}
-.chips{display:flex;gap:6px;overflow-x:auto;padding:10px 0 2px;scrollbar-width:none}
-.chips button{flex:none;min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:none;font-size:14px;cursor:pointer}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:10px 0 2px}
+.chips button{flex:none;min-height:34px;padding:0 12px;border:1px solid var(--line);border-radius:999px;background:none;font-size:14px;cursor:pointer}
 .chips button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:600}
 .listhd{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px;font-size:14px;color:var(--mute)}
 .listhd .right{display:flex;align-items:center;gap:10px}
@@ -123,6 +123,24 @@ label{display:grid;gap:4px;font-size:13px;color:var(--mute)}
 .tl .done{opacity:.45}
 .tl .cur{background:var(--soft);border-radius:10px;margin:0 -8px;padding:6px 8px}
 .fine{font-size:13px;color:var(--mute);margin-top:18px}
+
+/* public transport itineraries */
+.go{display:grid;gap:6px;padding:8px 0 2px;border-top:1px solid var(--line);margin-top:4px}
+.its{display:grid;gap:8px}
+.it{display:grid;gap:4px}
+.it.alt{padding-top:8px;border-top:1px dashed var(--line)}
+.ith{font-size:14px;font-variant-numeric:tabular-nums}
+.chain{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:13px}
+.chain .sep{color:var(--mute)}
+.wk{display:inline-flex;align-items:center;gap:1px;color:var(--mute);font-variant-numeric:tabular-nums}
+.wk svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.ln{display:inline-block;min-width:22px;padding:1px 6px;border:1px solid var(--accent);border-radius:5px;color:var(--accent);font-size:12px;font-weight:700;line-height:18px;text-align:center;white-space:nowrap;max-width:14em;overflow:hidden;text-overflow:ellipsis;vertical-align:1px}
+.legs li,.tl .legs li,.places .legs li{display:block;padding:0;margin:0;border:0}
+.legs{list-style:none;margin:2px 0 0;padding:0 0 0 10px;border-left:2px solid var(--line);display:grid;gap:6px;font-size:14px}
+.legs .sm{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.legtr{margin-top:6px;color:var(--ink)}
+.legtr .fine,.go .fine{margin-top:2px}
+.livec .legtr{margin-top:10px}
 
 /* live card */
 .livec{border:1px solid var(--line);border-radius:14px;padding:16px;margin-top:6px}
